@@ -1,0 +1,186 @@
+version: '3.8'
+
+services:
+  # MySQL 数据库
+  mysql:
+    image: mysql:8.0
+    container_name: autoreview-mysql
+    restart: always
+    environment:
+      MYSQL_ROOT_PASSWORD: autoreview123
+      MYSQL_DATABASE: autoreview
+      MYSQL_USER: autoreview
+      MYSQL_PASSWORD: autoreview123
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./autoreview-server/src/main/resources/db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql
+    command: --default-authentication-plugin=mysql_native_password --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    networks:
+      - autoreview-network
+
+  # Redis 缓存
+  redis:
+    image: redis:7-alpine
+    container_name: autoreview-redis
+    restart: always
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - autoreview-network
+
+  # RabbitMQ 消息队列
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: autoreview-rabbitmq
+    restart: always
+    environment:
+      RABBITMQ_DEFAULT_USER: autoreview
+      RABBITMQ_DEFAULT_PASS: autoreview123
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    networks:
+      - autoreview-network
+
+  # MinIO 对象存储
+  minio:
+    image: minio/minio:latest
+    container_name: autoreview-minio
+    restart: always
+    environment:
+      MINIO_ROOT_USER: autoreview
+      MINIO_ROOT_PASSWORD: autoreview123
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+    command: server /data --console-address ":9001"
+    networks:
+      - autoreview-network
+
+  # Java 后端服务
+  java-backend:
+    build:
+      context: ./autoreview-server
+      dockerfile: Dockerfile
+    container_name: autoreview-java-backend
+    restart: always
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/autoreview?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
+      SPRING_DATASOURCE_USERNAME: autoreview
+      SPRING_DATASOURCE_PASSWORD: autoreview123
+      SPRING_REDIS_HOST: redis
+      SPRING_REDIS_PORT: 6379
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USERNAME: autoreview
+      RABBITMQ_PASSWORD: autoreview123
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ACCESS_KEY: autoreview
+      MINIO_SECRET_KEY: autoreview123
+      PYTHON_SCRIPT_ENGINE_URL: http://script-engine:8001
+      PYTHON_EDIT_ENGINE_URL: http://edit-engine:8002
+    ports:
+      - "8080:8080"
+    depends_on:
+      - mysql
+      - redis
+      - rabbitmq
+      - minio
+    networks:
+      - autoreview-network
+
+  # Python AI 文案生成服务
+  script-engine:
+    build:
+      context: ./script-engine
+      dockerfile: Dockerfile
+    container_name: autoreview-script-engine
+    restart: always
+    environment:
+      API_HOST: 0.0.0.0
+      API_PORT: 8001
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: autoreview
+      RABBITMQ_PASS: autoreview123
+      LLM_API_KEY: ${OPENAI_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-gpt-4}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
+    ports:
+      - "8001:8001"
+    depends_on:
+      - rabbitmq
+    networks:
+      - autoreview-network
+
+  # Python 视频剪辑服务
+  edit-engine:
+    build:
+      context: ./edit-engine
+      dockerfile: Dockerfile
+    container_name: autoreview-edit-engine
+    restart: always
+    environment:
+      API_HOST: 0.0.0.0
+      API_PORT: 8002
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: autoreview
+      RABBITMQ_PASS: autoreview123
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ACCESS_KEY: autoreview
+      MINIO_SECRET_KEY: autoreview123
+      MINIO_BUCKET: autoreview
+    ports:
+      - "8002:8002"
+    volumes:
+      - edit_engine_temp:/tmp/edit-engine
+    depends_on:
+      - rabbitmq
+      - minio
+    networks:
+      - autoreview-network
+    deploy:
+      resources:
+        limits:
+          cpus: '4'
+          memory: 8G
+
+  # Nginx 反向代理
+  nginx:
+    image: nginx:alpine
+    container_name: autoreview-nginx
+    restart: always
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf
+      - ./nginx/conf.d:/etc/nginx/conf.d
+      - ./autoreview-ui/dist:/usr/share/nginx/html
+    depends_on:
+      - java-backend
+      - script-engine
+      - edit-engine
+    networks:
+      - autoreview-network
+
+volumes:
+  mysql_data:
+  redis_data:
+  rabbitmq_data:
+  minio_data:
+  edit_engine_temp:
+
+networks:
+  autoreview-network:
+    driver: bridge

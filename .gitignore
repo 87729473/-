@@ -1,0 +1,72 @@
+# Java
+*.class
+*.jar
+*.war
+*.ear
+target/
+!.mvn/wrapper/maven-wrapper.jar
+
+# Maven
+.mvn/
+mvnw
+mvnw.cmd
+
+# Node
+node_modules/
+dist/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+*.swp
+*.swo
+.settings/
+.project
+.classpath
+*.factorypath
+
+# OS
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Logs
+*.log
+logs/
+
+# Upload & Output files
+C:/autoreview-uploads/
+script-engine/uploads/
+script-engine/outputs/
+script-engine/data/*.db
+
+# Media files (binary, should not be in git)
+*.mp4
+*.avi
+*.mov
+*.mkv
+*.mp3
+*.wav
+*.flac
+
+# Env
+.env
+*.local
+
+# Build
+build/
+out/
+
+# Vite temp
+*.timestamp-*.mjs
+
+# Uploads folder
+.uploads/
